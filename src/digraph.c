@@ -13,13 +13,9 @@
 
 #include "vim.h"
 
-#if defined(FEAT_DIGRAPHS) || defined(PROTO)
+#if defined(FEAT_DIGRAPHS)
 
-#ifdef FEAT_MBYTE
 typedef int result_T;
-#else
-typedef char_u result_T;
-#endif
 
 typedef struct digraph
 {
@@ -28,544 +24,20 @@ typedef struct digraph
     result_T	result;
 } digr_T;
 
-static int getexactdigraph(int, int, int);
-static void printdigraph(digr_T *);
+static void printdigraph(digr_T *dp, result_T *previous);
 
-/* digraphs added by the user */
+// digraphs added by the user
 static garray_T	user_digraphs = {0, 0, (int)sizeof(digr_T), 10, NULL};
 
 /*
+ * digraphs for Unicode from RFC1345
+ * (also work for ISO-8859-1 aka latin1)
+ *
  * Note: Characters marked with XX are not included literally, because some
  * compilers cannot handle them (Amiga SAS/C is the most picky one).
  */
-static digr_T digraphdefault[] =
-#ifdef __MINT__
-
-	/*
-	 * ATARI digraphs
-	 */
-       {{'C', ',', 128},	/* ~@ XX */
-	{'u', '"', 129},	/* Å */
-	{'e', '\'', 130},	/* Ç */
-	{'a', '^', 131},	/* É */
-	{'a', '"', 132},	/* Ñ */
-	{'a', '`', 133},	/* Ö */
-	{'a', '@', 134},	/* Ü */
-	{'c', ',', 135},	/* ~G XX */
-	{'e', '^', 136},	/* ~H XX */
-	{'e', '"', 137},	/* â */
-	{'e', '`', 138},	/* ä */
-	{'i', '"', 139},	/* ã */
-	{'i', '^', 140},	/* å */
-	{'i', '`', 141},	/* ç */
-	{'A', '"', 142},	/* é */
-	{'A', '@', 143},	/* è */
-	{'E', '\'', 144},	/* ê */
-	{'a', 'e', 145},	/* ë */
-	{'A', 'E', 146},	/* í */
-	{'o', '^', 147},	/* ì */
-	{'o', '"', 148},	/* î */
-	{'o', '`', 149},	/* ï */
-	{'u', '^', 150},	/* ñ */
-	{'u', '`', 151},	/* ó */
-	{'y', '"', 152},	/* ò */
-	{'O', '"', 153},	/* ô */
-	{'U', '"', 154},	/* ö */
-	{'c', '|', 155},	/* õ */
-	{'$', '$', 156},	/* ú */
-	{'Y', '-', 157},	/* ~] XX */
-	{'s', 's', 158},	/* û */
-	{'f', 'f', 159},	/* ü */
-	{'a', '\'', 160},	/* † */
-	{'i', '\'', 161},	/* ° */
-	{'o', '\'', 162},	/* ¢ */
-	{'u', '\'', 163},	/* £ */
-	{'n', '~', 164},	/* § */
-	{'N', '~', 165},	/* • */
-	{'a', 'a', 166},	/* ¶ */
-	{'o', 'o', 167},	/* ß */
-	{'~', '?', 168},	/* ® */
-	{'-', 'a', 169},	/* © */
-	{'a', '-', 170},	/* ™ */
-	{'1', '2', 171},	/* ´ */
-	{'1', '4', 172},	/* ¨ */
-	{'~', '!', 173},	/* ≠ */
-	{'<', '<', 174},	/* Æ */
-	{'>', '>', 175},	/* Ø */
-	{'j', 'u', 230},	/* Ê */
-	{'o', '/', 237},	/* Ì */
-	{'+', '-', 241},	/* Ò */
-	{'>', '=', 242},	/* Ú */
-	{'<', '=', 243},	/* Û */
-	{':', '-', 246},	/* ˆ */
-	{'~', '~', 247},	/* ˜ */
-	{'~', 'o', 248},	/* ¯ */
-	{'2', '2', 253},	/* ˝ */
-	{NUL, NUL, NUL}
-	};
-
-#else	/* !__MINT__ */
-# ifdef HPUX_DIGRAPHS
-
-	/*
-	 * different HPUX digraphs
-	 */
-       {{'A', '`', 161},	/* ° */
-	{'A', '^', 162},	/* ¢ */
-	{'E', '`', 163},	/* £ */
-	{'E', '^', 164},	/* § */
-	{'E', '"', 165},	/* • */
-	{'I', '^', 166},	/* ¶ */
-	{'I', '"', 167},	/* ß */
-	{'\'', '\'', 168},	/* ® */
-	{'`', '`', 169},	/* © */
-	{'^', '^', 170},	/* ™ */
-	{'"', '"', 171},	/* ´ */
-	{'~', '~', 172},	/* ¨ */
-	{'U', '`', 173},	/* ≠ */
-	{'U', '^', 174},	/* Æ */
-	{'L', '=', 175},	/* Ø */
-	{'~', '_', 176},	/* ∞ */
-	{'Y', '\'', 177},	/* ± */
-	{'y', '\'', 178},	/* ≤ */
-	{'~', 'o', 179},	/* ≥ */
-	{'C', ',', 180},	/* ¥ */
-	{'c', ',', 181},	/* µ */
-	{'N', '~', 182},	/* ∂ */
-	{'n', '~', 183},	/* ∑ */
-	{'~', '!', 184},	/* ∏ */
-	{'~', '?', 185},	/* π */
-	{'o', 'x', 186},	/* ∫ */
-	{'L', '-', 187},	/* ª */
-	{'Y', '=', 188},	/* º */
-	{'p', 'p', 189},	/* Ω */
-	{'f', 'l', 190},	/* æ */
-	{'c', '|', 191},	/* ø */
-	{'a', '^', 192},	/* ¿ */
-	{'e', '^', 193},	/* ¡ */
-	{'o', '^', 194},	/* ¬ */
-	{'u', '^', 195},	/* √ */
-	{'a', '\'', 196},	/* ƒ */
-	{'e', '\'', 197},	/* ≈ */
-	{'o', '\'', 198},	/* ∆ */
-	{'u', '\'', 199},	/* « */
-	{'a', '`', 200},	/* » */
-	{'e', '`', 201},	/* … */
-	{'o', '`', 202},	/*   */
-	{'u', '`', 203},	/* À */
-	{'a', '"', 204},	/* Ã */
-	{'e', '"', 205},	/* Õ */
-	{'o', '"', 206},	/* Œ */
-	{'u', '"', 207},	/* œ */
-	{'A', 'o', 208},	/* – */
-	{'i', '^', 209},	/* — */
-	{'O', '/', 210},	/* “ */
-	{'A', 'E', 211},	/* ” */
-	{'a', 'o', 212},	/* ‘ */
-	{'i', '\'', 213},	/* ’ */
-	{'o', '/', 214},	/* ÷ */
-	{'a', 'e', 215},	/* ◊ */
-	{'A', '"', 216},	/* ÿ */
-	{'i', '`', 217},	/* Ÿ */
-	{'O', '"', 218},	/* ⁄ */
-	{'U', '"', 219},	/* € */
-	{'E', '\'', 220},	/* ‹ */
-	{'i', '"', 221},	/* › */
-	{'s', 's', 222},	/* ﬁ */
-	{'O', '^', 223},	/* ﬂ */
-	{'A', '\'', 224},	/* ‡ */
-	{'A', '~', 225},	/* · */
-	{'a', '~', 226},	/* ‚ */
-	{'D', '-', 227},	/* „ */
-	{'d', '-', 228},	/* ‰ */
-	{'I', '\'', 229},	/* Â */
-	{'I', '`', 230},	/* Ê */
-	{'O', '\'', 231},	/* Á */
-	{'O', '`', 232},	/* Ë */
-	{'O', '~', 233},	/* È */
-	{'o', '~', 234},	/* Í */
-	{'S', '~', 235},	/* Î */
-	{'s', '~', 236},	/* Ï */
-	{'U', '\'', 237},	/* Ì */
-	{'Y', '"', 238},	/* Ó */
-	{'y', '"', 239},	/* Ô */
-	{'p', '-', 240},	/*  */
-	{'p', '~', 241},	/* Ò */
-	{'~', '.', 242},	/* Ú */
-	{'j', 'u', 243},	/* Û */
-	{'P', 'p', 244},	/* Ù */
-	{'3', '4', 245},	/* ı */
-	{'-', '-', 246},	/* ˆ */
-	{'1', '4', 247},	/* ˜ */
-	{'1', '2', 248},	/* ¯ */
-	{'a', '_', 249},	/* ˘ */
-	{'o', '_', 250},	/* ˙ */
-	{'<', '<', 251},	/* ˚ */
-	{'x', 'x', 252},	/* ¸ */
-	{'>', '>', 253},	/* ˝ */
-	{'+', '-', 254},	/* ˛ */
-	{'n', 'u', 255},	/* x XX */
-	{NUL, NUL, NUL}
-	};
-
-# else	/* !HPUX_DIGRAPHS */
-
-#  ifdef EBCDIC
-
-	/*
-	 * EBCDIC - ISO digraphs
-	 * TODO: EBCDIC Table is Code-Page 1047
-	 */
-       {{'a', '^',    66},	/* ‚ */
-	{'a', '"',    67},	/* ‰ */
-	{'a', '`',    68},	/* ‡ */
-	{'a', '\'',   69},	/* · */
-	{'a', '~',    70},	/* „ */
-	{'a', '@',    71},	/* Â */
-	{'a', 'a',    71},	/* Â */
-	{'c', ',',    72},	/* Á */
-	{'n', '~',    73},	/* Ò */
-	{'c', '|',    74},	/* ¢ */
-	{'e', '\'',   81},	/* È */
-	{'e', '^',    82},	/* Í */
-	{'e', '"',    83},	/* Î */
-	{'e', '`',    84},	/* Ë */
-	{'i', '\'',   85},	/* Ì */
-	{'i', '^',    86},	/* Ó */
-	{'i', '"',    87},	/* Ô */
-	{'i', '`',    88},	/* Ï */
-	{'s', 's',    89},	/* ﬂ */
-	{'A', '^',    98},	/* ¬ */
-	{'A', '"',    99},	/* ƒ */
-	{'A', '`',   100},	/* ¿ */
-	{'A', '\'',  101},	/* ¡ */
-	{'A', '~',   102},	/* √ */
-	{'A', '@',   103},	/* ≈ */
-	{'A', 'A',   103},	/* ≈ */
-	{'C', ',',   104},	/* « */
-	{'N', '~',   105},	/* — */
-	{'|', '|',   106},	/* ¶ */
-	{'o', '/',   112},	/* ¯ */
-	{'E', '\'',  113},	/* … */
-	{'E', '^',   114},	/*   */
-	{'E', '"',   115},	/* À */
-	{'E', '`',   116},	/* » */
-	{'I', '\'',  117},	/* Õ */
-	{'I', '^',   118},	/* Œ */
-	{'I', '"',   119},	/* œ */
-	{'I', '`',   120},	/* Ã */
-	{'O', '/',   128},	/* 0/ XX */
-	{'<', '<',   138},	/* ´ */
-	{'>', '>',   139},	/* ª */
-	{'d', '-',   140},	/*  */
-	{'y', '\'',  141},	/* ˝ */
-	{'i', 'p',   142},	/* ˛ */
-	{'+', '-',   143},	/* ± */
-	{'~', 'o',   144},	/* ∞ */
-	{'a', '-',   154},	/* ™ */
-	{'o', '-',   155},	/* ∫ */
-	{'a', 'e',   156},	/* Ê */
-	{',', ',',   157},	/* , XX */
-	{'A', 'E',   158},	/* ∆ */
-	{'o', 'x',   159},	/* § - currency symbol in ISO 8859-1 */
-	{'e', '=',   159},	/* § - euro symbol in ISO 8859-15 */
-	{'E', 'u',   159},	/* § - euro symbol in ISO 8859-15 */
-	{'j', 'u',   160},	/* µ */
-	{'y', '"',   167},	/* x XX */
-	{'~', '!',   170},	/* ° */
-	{'~', '?',   171},	/* ø */
-	{'D', '-',   172},	/* – */
-	{'I', 'p',   174},	/* ﬁ */
-	{'r', 'O',   175},	/* Æ */
-	{'-', ',',   176},	/* ¨ */
-	{'$', '$',   177},	/* £ */
-	{'Y', '-',   178},	/* • */
-	{'~', '.',   179},	/* ∑ */
-	{'c', 'O',   180},	/* © */
-	{'p', 'a',   181},	/* ß */
-	{'p', 'p',   182},	/* ∂ */
-	{'1', '4',   183},	/* º */
-	{'1', '2',   184},	/* Ω */
-	{'3', '4',   185},	/* æ */
-	{'Y', '\'',  186},	/* › */
-	{'"', '"',   187},	/* ® */
-	{'-', '=',   188},	/* Ø */
-	{'\'', '\'', 190},	/* ¥ */
-	{'O', 'E',   191},	/* ◊ - OE in ISO 8859-15 */
-	{'/', '\\',  191},	/* ◊ - multiplication symbol in ISO 8859-1 */
-	{'-', '-',   202},	/* ≠ */
-	{'o', '^',   203},	/* Ù */
-	{'o', '"',   204},	/* ˆ */
-	{'o', '`',   205},	/* Ú */
-	{'o', '\'',  206},	/* Û */
-	{'o', '~',   207},	/* ı */
-	{'1', '1',   218},	/* π */
-	{'u', '^',   219},	/* ˚ */
-	{'u', '"',   220},	/* ¸ */
-	{'u', '`',   221},	/* ˘ */
-	{'u', '\'',  222},	/* ˙ */
-	{':', '-',   225},	/* ˜ - division symbol in ISO 8859-1 */
-	{'o', 'e',   225},	/* ˜ - oe in ISO 8859-15 */
-	{'2', '2',   234},	/* ≤ */
-	{'O', '^',   235},	/* ‘ */
-	{'O', '"',   236},	/* ÷ */
-	{'O', '`',   237},	/* “ */
-	{'O', '\'',  238},	/* ” */
-	{'O', '~',   239},	/* ’ */
-	{'3', '3',   250},	/* ≥ */
-	{'U', '^',   251},	/* € */
-	{'U', '"',   252},	/* ‹ */
-	{'U', '`',   253},	/* Ÿ */
-	{'U', '\'',  254},	/* ⁄ */
-	{NUL, NUL, NUL}
-	};
-
-#  else
-#   if defined(MACOS) && !defined(FEAT_MBYTE)
-
-	/*
-	 * Macintosh digraphs
-	 */
-       {{'a', 't', 64},		/* @ */
-	{'A', '"', 128},	/* ~@ XX */
-	{'A', 'o', 129},	/* ≈ */
-	{'C', ',', 130},	/* « */
-	{'E', '\'', 131},	/* … */
-	{'N', '~', 132},	/* — */
-	{'O', '"', 133},	/* ÷ */
-	{'U', '"', 134},	/* ‹ */
-	{'a', '\'', 135},	/* ~G XX */
-	{'a', '`', 136},	/* ~H XX */
-	{'a', '^', 137},	/* ‚ */
-	{'a', '"', 138},	/* ‰ */
-	{'a', '~', 139},	/* „ */
-	{'a', 'o', 140},	/* Â */
-	{'c', ',', 141},	/* Á */
-	{'e', '\'', 142},	/* È */
-	{'e', '`', 143},	/* Ë */
-	{'e', '^', 144},	/* Í */
-	{'e', '"', 145},	/* Î */
-	{'i', '\'', 146},	/* Ì */
-	{'i', '`', 147},	/* Ï */
-	{'i', '^', 148},	/* Ó */
-	{'i', '"', 149},	/* Ô */
-	{'n', '~', 150},	/* Ò */
-	{'o', '\'', 151},	/* Û */
-	{'o', '`', 152},	/* Ú */
-	{'o', '^', 153},	/* Ù */
-	{'o', '"', 154},	/* ˆ */
-	{'o', '~', 155},	/* o */
-	{'u', '\'', 156},	/* ˙ */
-	{'u', '`', 157},	/* ~] XX */
-	{'u', '^', 158},	/* ˚ */
-	{'u', '"', 159},	/* ¸ */
-	{'+', '_', 160},	/* › */
-	{'~', 'o', 161},	/* ∞ */
-	{'c', '|', 162},	/* ¢ */
-	{'$', '$', 163},	/* £ */
-	{'p', 'a', 164},	/* ß */
-	{'.', '.', 165},	/* * */
-	{'P', 'P', 166},	/* ∂ */
-	{'s', 's', 167},	/* ﬂ */
-	{'r', 'O', 168},	/* Æ */
-	{'c', 'O', 169},	/* © */
-	{'T', 'M', 170},	/* Å */
-	{'=', '/', 173},	/* Ç */
-	{'A', 'E', 174},	/* ∆ */
-	{'O', '/', 175},	/* ÿ */
-	{'0', '0', 176},	/* É */
-	{'+', '-', 177},	/* ± */
-	{'<', '=', 178},	/* æ */
-	{'>', '=', 179},	/* Ñ */
-	{'Y', '-', 180},	/* • */
-	{'j', 'u', 181},	/* µ */
-	{'m', 'u', 181},	/* µ */
-	{'d', 'd', 182},	/* è */
-	{'S', 'S', 183},	/* Ö */
-	{'S', 'I', 183},	/* Ö */
-	{'P', 'I', 184},	/* Ω */
-	{'p', 'i', 185},	/* º */
-	{'I', 'I', 186},	/* Ü */
-	{'a', '-', 187},	/* ª */
-	{'o', '-', 188},	/* ∫ */
-	{'O', 'M', 189},	/* Ω */
-	{'a', 'e', 190},	/* Ê */
-	{'o', '/', 191},	/* ¯ */
-	{'~', '?', 192},	/* ø */
-	{'~', '!', 193},	/* ° */
-	{'-', ',', 194},	/* ¨ */
-	{'v', '-', 195},	/* ~H XX */
-	{'f', '-', 196},	/* ü */
-	{'~', '~', 197},	/* â */
-	{'D', 'E', 198},	/* ê */
-	{'<', '<', 199},	/* ´ */
-	{'>', '>', 200},	/* ª */
-	{'.', ':', 201},	/* ä */
-	{'A', '`', 203},	/* ¿ */
-	{'A', '~', 204},	/* √ */
-	{'O', '~', 205},	/* ’ */
-	{'O', 'E', 206},	/* ë */
-	{'o', 'e', 207},	/* ¶ */
-	{'-', '.', 208},	/* - */
-	{'-', '-', 209},	/* - */
-	{'`', '`', 210},	/* " */
-	{'\'', '\'', 211},	/* " */
-	{'`', ' ', 212},	/* ' */
-	{'\'', ' ', 213},	/* ' */
-	{'-', ':', 214},	/* ˜ */
-	{'D', 'I', 215},	/* ◊ */
-	{'y', ':', 216},	/* ˇ */
-	{'Y', ':', 217},	/* ç */
-	{'/', '/', 218},	/* é */
-	{'E', '=', 219},	/* § Euro System >=8.5 */
-	{'o', 'x', 219},	/* § Currency System <=8.1*/
-	{'<', ' ', 220},	/* – */
-	{'>', ' ', 221},	/*  */
-	{'f', 'i', 222},	/* ﬁ */
-	{'f', 'l', 223},	/* ˛ */
-	{'+', '+', 224},	/* ˝ */
-	{'~', '.', 225},	/* ∑ */
-	{',', ' ', 226},	/* í */
-	{',', ',', 227},	/* ì */
-	{'%', '.', 228},	/* î */
-	{'%', '0', 228},	/* î */
-	{'A', '^', 229},	/* ¬ */
-	{'E', '^', 230},	/*   */
-	{'A', '\'', 231},	/* ¡ */
-	{'E', '"', 232},	/* À */
-	{'E', '`', 233},	/* » */
-	{'I', '\'', 234},	/* Õ */
-	{'I', '^', 235},	/* Œ */
-	{'I', '"', 236},	/* œ */
-	{'I', '`', 237},	/* Ã */
-	{'O', '\'', 238},	/* ” */
-	{'O', '^', 239},	/* ‘ */
-	{'A', 'P', 240},	/* ï */
-	{'O', '`', 241},	/* “ */
-	{'U', '\'', 242},	/* ⁄ */
-	{'U', '^', 243},	/* € */
-	{'U', '`', 244},	/* Ÿ */
-	{'i', '.', 245},	/* û */
-	{NUL, NUL, NUL}
-	};
-
-#   else	/* !MACOS */
-
-#    ifdef OLD_DIGRAPHS
-
-	/*
-	 * digraphs compatible with Vim 5.x
-	 */
-       {{'~', '!', 161},	/* ° */
-	{'c', '|', 162},	/* ¢ */
-	{'$', '$', 163},	/* £ */
-	{'o', 'x', 164},	/* § - currency symbol in ISO 8859-1 */
-	{'e', '=', 164},	/* § - euro symbol in ISO 8859-15 */
-	{'Y', '-', 165},	/* • */
-	{'|', '|', 166},	/* ¶ */
-	{'p', 'a', 167},	/* ß */
-	{'"', '"', 168},	/* ® */
-	{'c', 'O', 169},	/* © */
-	{'a', '-', 170},	/* ™ */
-	{'<', '<', 171},	/* ´ */
-	{'-', ',', 172},	/* ¨ */
-	{'-', '-', 173},	/* ≠ */
-	{'r', 'O', 174},	/* Æ */
-	{'-', '=', 175},	/* Ø */
-	{'~', 'o', 176},	/* ∞ */
-	{'+', '-', 177},	/* ± */
-	{'2', '2', 178},	/* ≤ */
-	{'3', '3', 179},	/* ≥ */
-	{'\'', '\'', 180},	/* ¥ */
-	{'j', 'u', 181},	/* µ */
-	{'p', 'p', 182},	/* ∂ */
-	{'~', '.', 183},	/* ∑ */
-	{',', ',', 184},	/* ∏ */
-	{'1', '1', 185},	/* π */
-	{'o', '-', 186},	/* ∫ */
-	{'>', '>', 187},	/* ª */
-	{'1', '4', 188},	/* º */
-	{'1', '2', 189},	/* Ω */
-	{'3', '4', 190},	/* æ */
-	{'~', '?', 191},	/* ø */
-	{'A', '`', 192},	/* ¿ */
-	{'A', '\'', 193},	/* ¡ */
-	{'A', '^', 194},	/* ¬ */
-	{'A', '~', 195},	/* √ */
-	{'A', '"', 196},	/* ƒ */
-	{'A', '@', 197},	/* ≈ */
-	{'A', 'A', 197},	/* ≈ */
-	{'A', 'E', 198},	/* ∆ */
-	{'C', ',', 199},	/* « */
-	{'E', '`', 200},	/* » */
-	{'E', '\'', 201},	/* … */
-	{'E', '^', 202},	/*   */
-	{'E', '"', 203},	/* À */
-	{'I', '`', 204},	/* Ã */
-	{'I', '\'', 205},	/* Õ */
-	{'I', '^', 206},	/* Œ */
-	{'I', '"', 207},	/* œ */
-	{'D', '-', 208},	/* – */
-	{'N', '~', 209},	/* — */
-	{'O', '`', 210},	/* “ */
-	{'O', '\'', 211},	/* ” */
-	{'O', '^', 212},	/* ‘ */
-	{'O', '~', 213},	/* ’ */
-	{'O', '"', 214},	/* ÷ */
-	{'/', '\\', 215},	/* ◊ - multiplication symbol in ISO 8859-1 */
-	{'O', 'E', 215},	/* ◊ - OE in ISO 8859-15 */
-	{'O', '/', 216},	/* ÿ */
-	{'U', '`', 217},	/* Ÿ */
-	{'U', '\'', 218},	/* ⁄ */
-	{'U', '^', 219},	/* € */
-	{'U', '"', 220},	/* ‹ */
-	{'Y', '\'', 221},	/* › */
-	{'I', 'p', 222},	/* ﬁ */
-	{'s', 's', 223},	/* ﬂ */
-	{'a', '`', 224},	/* ‡ */
-	{'a', '\'', 225},	/* · */
-	{'a', '^', 226},	/* ‚ */
-	{'a', '~', 227},	/* „ */
-	{'a', '"', 228},	/* ‰ */
-	{'a', '@', 229},	/* Â */
-	{'a', 'a', 229},	/* Â */
-	{'a', 'e', 230},	/* Ê */
-	{'c', ',', 231},	/* Á */
-	{'e', '`', 232},	/* Ë */
-	{'e', '\'', 233},	/* È */
-	{'e', '^', 234},	/* Í */
-	{'e', '"', 235},	/* Î */
-	{'i', '`', 236},	/* Ï */
-	{'i', '\'', 237},	/* Ì */
-	{'i', '^', 238},	/* Ó */
-	{'i', '"', 239},	/* Ô */
-	{'d', '-', 240},	/*  */
-	{'n', '~', 241},	/* Ò */
-	{'o', '`', 242},	/* Ú */
-	{'o', '\'', 243},	/* Û */
-	{'o', '^', 244},	/* Ù */
-	{'o', '~', 245},	/* ı */
-	{'o', '"', 246},	/* ˆ */
-	{':', '-', 247},	/* ˜ - division symbol in ISO 8859-1 */
-	{'o', 'e', 247},	/* ˜ - oe in ISO 8859-15 */
-	{'o', '/', 248},	/* ¯ */
-	{'u', '`', 249},	/* ˘ */
-	{'u', '\'', 250},	/* ˙ */
-	{'u', '^', 251},	/* ˚ */
-	{'u', '"', 252},	/* ¸ */
-	{'y', '\'', 253},	/* ˝ */
-	{'i', 'p', 254},	/* ˛ */
-	{'y', '"', 255},	/* x XX */
-	{NUL, NUL, NUL}
-	};
-#    else /* OLD_DIGRAPHS */
-
-	/*
-	 * digraphs for Unicode from RFC1345
-	 * (also work for ISO-8859-1 aka latin1)
-	 */
-       {
-	{'N', 'U', 0x0a},	/* LF for NUL */
+static digr_T digraphdefault[] = {
+	{'N', 'U', 0x0a},	// LF for NUL
 	{'S', 'H', 0x01},
 	{'S', 'X', 0x02},
 	{'E', 'X', 0x03},
@@ -644,104 +116,156 @@ static digr_T digraphdefault[] =
 	{'P', 'M', 0x9e},
 	{'A', 'C', 0x9f},
 	{'N', 'S', 0xa0},
+#   define DG_START_LATIN 0xa1
 	{'!', 'I', 0xa1},
+	{'~', '!', 0xa1},	// ¬° Vim 5.x compatible
 	{'C', 't', 0xa2},
+	{'c', '|', 0xa2},	// ¬¢ Vim 5.x compatible
 	{'P', 'd', 0xa3},
+	{'$', '$', 0xa3},	// ¬£ Vim 5.x compatible
 	{'C', 'u', 0xa4},
+	{'o', 'x', 0xa4},	// ¬§ Vim 5.x compatible
 	{'Y', 'e', 0xa5},
+	{'Y', '-', 0xa5},	// ¬• Vim 5.x compatible
 	{'B', 'B', 0xa6},
+	{'|', '|', 0xa6},	// ¬¶ Vim 5.x compatible
 	{'S', 'E', 0xa7},
 	{'\'', ':', 0xa8},
 	{'C', 'o', 0xa9},
+	{'c', 'O', 0xa9},	// ¬© Vim 5.x compatible
 	{'-', 'a', 0xaa},
 	{'<', '<', 0xab},
 	{'N', 'O', 0xac},
+	{'-', ',', 0xac},	// ¬¨ Vim 5.x compatible
 	{'-', '-', 0xad},
 	{'R', 'g', 0xae},
 	{'\'', 'm', 0xaf},
+	{'-', '=', 0xaf},	// ¬Ø Vim 5.x compatible
 	{'D', 'G', 0xb0},
+	{'~', 'o', 0xb0},	// ¬∞ Vim 5.x compatible
 	{'+', '-', 0xb1},
 	{'2', 'S', 0xb2},
+	{'2', '2', 0xb2},	// ¬≤ Vim 5.x compatible
 	{'3', 'S', 0xb3},
+	{'3', '3', 0xb3},	// ¬≥ Vim 5.x compatible
 	{'\'', '\'', 0xb4},
 	{'M', 'y', 0xb5},
 	{'P', 'I', 0xb6},
+	{'p', 'p', 0xb6},	// ¬∂ Vim 5.x compatible
 	{'.', 'M', 0xb7},
+	{'~', '.', 0xb7},	// ¬∑ Vim 5.x compatible
 	{'\'', ',', 0xb8},
 	{'1', 'S', 0xb9},
+	{'1', '1', 0xb9},	// ¬π Vim 5.x compatible
 	{'-', 'o', 0xba},
 	{'>', '>', 0xbb},
 	{'1', '4', 0xbc},
 	{'1', '2', 0xbd},
 	{'3', '4', 0xbe},
 	{'?', 'I', 0xbf},
+	{'~', '?', 0xbf},	// ¬ø Vim 5.x compatible
 	{'A', '!', 0xc0},
+	{'A', '`', 0xc0},	// √Ä Vim 5.x compatible
 	{'A', '\'', 0xc1},
 	{'A', '>', 0xc2},
+	{'A', '^', 0xc2},	// √Ç Vim 5.x compatible
 	{'A', '?', 0xc3},
+	{'A', '~', 0xc3},	// √É Vim 5.x compatible
 	{'A', ':', 0xc4},
+	{'A', '"', 0xc4},	// √Ñ Vim 5.x compatible
 	{'A', 'A', 0xc5},
+	{'A', '@', 0xc5},	// √Ö Vim 5.x compatible
 	{'A', 'E', 0xc6},
 	{'C', ',', 0xc7},
 	{'E', '!', 0xc8},
+	{'E', '`', 0xc8},	// √à Vim 5.x compatible
 	{'E', '\'', 0xc9},
 	{'E', '>', 0xca},
+	{'E', '^', 0xca},	// √ä Vim 5.x compatible
 	{'E', ':', 0xcb},
+	{'E', '"', 0xcb},	// √ã Vim 5.x compatible
 	{'I', '!', 0xcc},
+	{'I', '`', 0xcc},	// √å Vim 5.x compatible
 	{'I', '\'', 0xcd},
 	{'I', '>', 0xce},
+	{'I', '^', 0xce},	// √é Vim 5.x compatible
 	{'I', ':', 0xcf},
+	{'I', '"', 0xcf},	// √è Vim 5.x compatible
 	{'D', '-', 0xd0},
 	{'N', '?', 0xd1},
+	{'N', '~', 0xd1},	// √ë Vim 5.x compatible
 	{'O', '!', 0xd2},
+	{'O', '`', 0xd2},	// √í Vim 5.x compatible
 	{'O', '\'', 0xd3},
 	{'O', '>', 0xd4},
+	{'O', '^', 0xd4},	// √î Vim 5.x compatible
 	{'O', '?', 0xd5},
+	{'O', '~', 0xd5},	// √ï Vim 5.x compatible
 	{'O', ':', 0xd6},
 	{'*', 'X', 0xd7},
+	{'/', '\\', 0xd7},	// √ó Vim 5.x compatible
 	{'O', '/', 0xd8},
 	{'U', '!', 0xd9},
+	{'U', '`', 0xd9},	// √ô Vim 5.x compatible
 	{'U', '\'', 0xda},
 	{'U', '>', 0xdb},
+	{'U', '^', 0xdb},	// √õ Vim 5.x compatible
 	{'U', ':', 0xdc},
 	{'Y', '\'', 0xdd},
 	{'T', 'H', 0xde},
+	{'I', 'p', 0xde},	// √û Vim 5.x compatible
 	{'s', 's', 0xdf},
 	{'a', '!', 0xe0},
+	{'a', '`', 0xe0},	// √† Vim 5.x compatible
 	{'a', '\'', 0xe1},
 	{'a', '>', 0xe2},
+	{'a', '^', 0xe2},	// √¢ Vim 5.x compatible
 	{'a', '?', 0xe3},
+	{'a', '~', 0xe3},	// √£ Vim 5.x compatible
 	{'a', ':', 0xe4},
+	{'a', '"', 0xe4},	// √§ Vim 5.x compatible
 	{'a', 'a', 0xe5},
+	{'a', '@', 0xe5},	// √• Vim 5.x compatible
 	{'a', 'e', 0xe6},
 	{'c', ',', 0xe7},
 	{'e', '!', 0xe8},
+	{'e', '`', 0xe8},	// √® Vim 5.x compatible
 	{'e', '\'', 0xe9},
 	{'e', '>', 0xea},
+	{'e', '^', 0xea},	// √™ Vim 5.x compatible
 	{'e', ':', 0xeb},
+	{'e', '"', 0xeb},	// √´ Vim 5.x compatible
 	{'i', '!', 0xec},
+	{'i', '`', 0xec},	// √¨ Vim 5.x compatible
 	{'i', '\'', 0xed},
 	{'i', '>', 0xee},
+	{'i', '^', 0xee},	// √Æ Vim 5.x compatible
 	{'i', ':', 0xef},
 	{'d', '-', 0xf0},
 	{'n', '?', 0xf1},
+	{'n', '~', 0xf1},	// √± Vim 5.x compatible
 	{'o', '!', 0xf2},
+	{'o', '`', 0xf2},	// √≤ Vim 5.x compatible
 	{'o', '\'', 0xf3},
 	{'o', '>', 0xf4},
+	{'o', '^', 0xf4},	// √¥ Vim 5.x compatible
 	{'o', '?', 0xf5},
+	{'o', '~', 0xf5},	// √µ Vim 5.x compatible
 	{'o', ':', 0xf6},
 	{'-', ':', 0xf7},
 	{'o', '/', 0xf8},
 	{'u', '!', 0xf9},
+	{'u', '`', 0xf9},	// √π Vim 5.x compatible
 	{'u', '\'', 0xfa},
 	{'u', '>', 0xfb},
+	{'u', '^', 0xfb},	// √ª Vim 5.x compatible
 	{'u', ':', 0xfc},
 	{'y', '\'', 0xfd},
 	{'t', 'h', 0xfe},
 	{'y', ':', 0xff},
+	{'y', '"', 0xff},	// x XX  Vim 5.x compatible
 
-#      ifdef FEAT_MBYTE
-#	define USE_UNICODE_DIGRAPHS
+#   define USE_UNICODE_DIGRAPHS
 
 	{'A', '-', 0x0100},
 	{'a', '-', 0x0101},
@@ -916,6 +440,7 @@ static digr_T digraphdefault[] =
 	{'\'', '0', 0x02da},
 	{'\'', ';', 0x02db},
 	{'\'', '"', 0x02dd},
+#   define DG_START_GREEK 0x0386
 	{'A', '%', 0x0386},
 	{'E', '%', 0x0388},
 	{'Y', '%', 0x0389},
@@ -997,6 +522,7 @@ static digr_T digraphdefault[] =
 	{'p', '3', 0x03e1},
 	{'\'', '%', 0x03f4},
 	{'j', '3', 0x03f5},
+#   define DG_START_CYRILLIC 0x0401
 	{'I', 'O', 0x0401},
 	{'D', '%', 0x0402},
 	{'G', '%', 0x0403},
@@ -1101,6 +627,7 @@ static digr_T digraphdefault[] =
 	{'c', '3', 0x0481},
 	{'G', '3', 0x0490},
 	{'g', '3', 0x0491},
+#   define DG_START_HEBREW 0x05d0
 	{'A', '+', 0x05d0},
 	{'B', '+', 0x05d1},
 	{'G', '+', 0x05d2},
@@ -1128,6 +655,7 @@ static digr_T digraphdefault[] =
 	{'R', '+', 0x05e8},
 	{'S', 'h', 0x05e9},
 	{'T', '+', 0x05ea},
+#   define DG_START_ARABIC 0x060c
 	{',', '+', 0x060c},
 	{';', '+', 0x061b},
 	{'?', '+', 0x061f},
@@ -1190,6 +718,7 @@ static digr_T digraphdefault[] =
 	{'7', 'a', 0x06f7},
 	{'8', 'a', 0x06f8},
 	{'9', 'a', 0x06f9},
+#   define DG_START_LATIN_EXTENDED 0x1e02
 	{'B', '.', 0x1e02},
 	{'b', '.', 0x1e03},
 	{'B', '_', 0x1e06},
@@ -1241,7 +770,9 @@ static digr_T digraphdefault[] =
 	{'V', '?', 0x1e7c},
 	{'v', '?', 0x1e7d},
 	{'W', '!', 0x1e80},
+	{'W', '`', 0x1e80}, // extra alternative, easier to remember
 	{'w', '!', 0x1e81},
+	{'w', '`', 0x1e81}, // extra alternative, easier to remember
 	{'W', '\'', 0x1e82},
 	{'w', '\'', 0x1e83},
 	{'W', ':', 0x1e84},
@@ -1275,11 +806,14 @@ static digr_T digraphdefault[] =
 	{'U', '2', 0x1ee6},
 	{'u', '2', 0x1ee7},
 	{'Y', '!', 0x1ef2},
+	{'Y', '`', 0x1ef2}, // extra alternative, easier to remember
 	{'y', '!', 0x1ef3},
+	{'y', '`', 0x1ef3}, // extra alternative, easier to remember
 	{'Y', '2', 0x1ef6},
 	{'y', '2', 0x1ef7},
 	{'Y', '?', 0x1ef8},
 	{'y', '?', 0x1ef9},
+#   define DG_START_GREEK_EXTENDED 0x1f00
 	{';', '\'', 0x1f00},
 	{',', '\'', 0x1f01},
 	{';', '!', 0x1f02},
@@ -1288,6 +822,7 @@ static digr_T digraphdefault[] =
 	{'?', ',', 0x1f05},
 	{'!', ':', 0x1f06},
 	{'?', ':', 0x1f07},
+#   define DG_START_PUNCTUATION 0x2002
 	{'1', 'N', 0x2002},
 	{'1', 'M', 0x2003},
 	{'3', 'M', 0x2004},
@@ -1311,12 +846,14 @@ static digr_T digraphdefault[] =
 	{'9', '"', 0x201f},
 	{'/', '-', 0x2020},
 	{'/', '=', 0x2021},
+	{'o', 'o', 0x2022},
 	{'.', '.', 0x2025},
 	{',', '.', 0x2026},
 	{'%', '0', 0x2030},
 	{'1', '\'', 0x2032},
 	{'2', '\'', 0x2033},
 	{'3', '\'', 0x2034},
+	{'4', '\'', 0x2057},
 	{'1', '"', 0x2035},
 	{'2', '"', 0x2036},
 	{'3', '"', 0x2037},
@@ -1326,6 +863,7 @@ static digr_T digraphdefault[] =
 	{':', 'X', 0x203b},
 	{'\'', '-', 0x203e},
 	{'/', 'f', 0x2044},
+#   define DG_START_SUB_SUPER 0x2070
 	{'0', 'S', 0x2070},
 	{'4', 'S', 0x2074},
 	{'5', 'S', 0x2075},
@@ -1354,13 +892,15 @@ static digr_T digraphdefault[] =
 	{'=', 's', 0x208c},
 	{'(', 's', 0x208d},
 	{')', 's', 0x208e},
+#   define DG_START_CURRENCY 0x20a4
 	{'L', 'i', 0x20a4},
 	{'P', 't', 0x20a7},
 	{'W', '=', 0x20a9},
-	{'=', 'e', 0x20ac}, /* euro */
-	{'E', 'u', 0x20ac}, /* euro */
-	{'=', 'R', 0x20bd}, /* rouble */
-	{'=', 'P', 0x20bd}, /* rouble */
+	{'=', 'e', 0x20ac}, // euro
+	{'E', 'u', 0x20ac}, // euro
+	{'=', 'R', 0x20bd}, // rouble
+	{'=', 'P', 0x20bd}, // rouble
+#   define DG_START_OTHER1 0x2103
 	{'o', 'C', 0x2103},
 	{'c', 'o', 0x2105},
 	{'o', 'F', 0x2109},
@@ -1383,6 +923,7 @@ static digr_T digraphdefault[] =
 	{'3', '8', 0x215c},
 	{'5', '8', 0x215d},
 	{'7', '8', 0x215e},
+#   define DG_START_ROMAN 0x2160
 	{'1', 'R', 0x2160},
 	{'2', 'R', 0x2161},
 	{'3', 'R', 0x2162},
@@ -1407,6 +948,7 @@ static digr_T digraphdefault[] =
 	{'a', 'r', 0x2179},
 	{'b', 'r', 0x217a},
 	{'c', 'r', 0x217b},
+#   define DG_START_ARROWS 0x2190
 	{'<', '-', 0x2190},
 	{'-', '!', 0x2191},
 	{'-', '>', 0x2192},
@@ -1416,6 +958,7 @@ static digr_T digraphdefault[] =
 	{'<', '=', 0x21d0},
 	{'=', '>', 0x21d2},
 	{'=', '=', 0x21d4},
+#   define DG_START_MATH 0x2200
 	{'F', 'A', 0x2200},
 	{'d', 'P', 0x2202},
 	{'T', 'E', 0x2203},
@@ -1454,6 +997,7 @@ static digr_T digraphdefault[] =
 	{'?', '=', 0x2245},
 	{'?', '2', 0x2248},
 	{'=', '?', 0x224c},
+	{'.', '=', 0x2250},
 	{'H', 'I', 0x2253},
 	{'!', '=', 0x2260},
 	{'=', '3', 0x2261},
@@ -1473,6 +1017,7 @@ static digr_T digraphdefault[] =
 	{'.', 'P', 0x22c5},
 	{':', '3', 0x22ee},
 	{'.', '3', 0x22ef},
+#   define DG_START_TECHNICAL 0x2302
 	{'E', 'h', 0x2302},
 	{'<', '7', 0x2308},
 	{'>', '7', 0x2309},
@@ -1483,8 +1028,9 @@ static digr_T digraphdefault[] =
 	{'T', 'R', 0x2315},
 	{'I', 'u', 0x2320},
 	{'I', 'l', 0x2321},
-	{'<', '/', 0x2329},
-	{'/', '>', 0x232a},
+	{'<', '[', 0x27e8},
+	{']', '>', 0x27e9},
+#   define DG_START_OTHER2 0x2423
 	{'V', 's', 0x2423},
 	{'1', 'h', 0x2440},
 	{'3', 'h', 0x2441},
@@ -1503,6 +1049,7 @@ static digr_T digraphdefault[] =
 	{'7', '.', 0x248e},
 	{'8', '.', 0x248f},
 	{'9', '.', 0x2490},
+#   define DG_START_DRAWING 0x2500
 	{'h', 'h', 0x2500},
 	{'H', 'H', 0x2501},
 	{'v', 'v', 0x2502},
@@ -1553,6 +1100,7 @@ static digr_T digraphdefault[] =
 	{'V', 'H', 0x254b},
 	{'F', 'D', 0x2571},
 	{'B', 'D', 0x2572},
+#   define DG_START_BLOCK 0x2580
 	{'T', 'B', 0x2580},
 	{'L', 'B', 0x2584},
 	{'F', 'B', 0x2588},
@@ -1561,6 +1109,7 @@ static digr_T digraphdefault[] =
 	{'.', 'S', 0x2591},
 	{':', 'S', 0x2592},
 	{'?', 'S', 0x2593},
+#   define DG_START_SHAPES 0x25a0
 	{'f', 'S', 0x25a0},
 	{'O', 'S', 0x25a1},
 	{'R', 'O', 0x25a2},
@@ -1594,6 +1143,7 @@ static digr_T digraphdefault[] =
 	{'I', 'c', 0x25d9},
 	{'F', 'd', 0x25e2},
 	{'B', 'd', 0x25e3},
+#   define DG_START_SYMBOLS 0x2605
 	{'*', '2', 0x2605},
 	{'*', '1', 0x2606},
 	{'<', 'H', 0x261c},
@@ -1613,9 +1163,11 @@ static digr_T digraphdefault[] =
 	{'M', 'b', 0x266d},
 	{'M', 'x', 0x266e},
 	{'M', 'X', 0x266f},
+#   define DG_START_DINGBATS 0x2713
 	{'O', 'K', 0x2713},
 	{'X', 'X', 0x2717},
 	{'-', 'X', 0x2720},
+#   define DG_START_CJK_SYMBOLS 0x3000
 	{'I', 'S', 0x3000},
 	{',', '_', 0x3001},
 	{'.', '_', 0x3002},
@@ -1624,6 +1176,8 @@ static digr_T digraphdefault[] =
 	{'*', '_', 0x3005},
 	{';', '_', 0x3006},
 	{'0', '_', 0x3007},
+	{'<', '/', 0x3008},
+	{'/', '>', 0x3009},
 	{'<', '+', 0x300a},
 	{'>', '+', 0x300b},
 	{'<', '\'', 0x300c},
@@ -1639,6 +1193,7 @@ static digr_T digraphdefault[] =
 	{'(', 'I', 0x3016},
 	{')', 'I', 0x3017},
 	{'-', '?', 0x301c},
+#   define DG_START_HIRAGANA 0x3041
 	{'A', '5', 0x3041},
 	{'a', '5', 0x3042},
 	{'I', '5', 0x3043},
@@ -1727,6 +1282,7 @@ static digr_T digraphdefault[] =
 	{'0', '5', 0x309c},
 	{'*', '5', 0x309d},
 	{'+', '5', 0x309e},
+#   define DG_START_KATAKANA 0x30a1
 	{'a', '6', 0x30a1},
 	{'A', '6', 0x30a2},
 	{'i', '6', 0x30a3},
@@ -1821,6 +1377,7 @@ static digr_T digraphdefault[] =
 	{'-', '6', 0x30fc},
 	{'*', '6', 0x30fd},
 	{'+', '6', 0x30fe},
+#   define DG_START_BOPOMOFO 0x3105
 	{'b', '4', 0x3105},
 	{'p', '4', 0x3106},
 	{'m', '4', 0x3107},
@@ -1860,6 +1417,7 @@ static digr_T digraphdefault[] =
 	{'v', '4', 0x312a},
 	{'n', 'G', 0x312b},
 	{'g', 'n', 0x312c},
+#   define DG_START_OTHER3 0x3220
 	{'1', 'c', 0x3220},
 	{'2', 'c', 0x3221},
 	{'3', 'c', 0x3222},
@@ -1869,78 +1427,16 @@ static digr_T digraphdefault[] =
 	{'7', 'c', 0x3226},
 	{'8', 'c', 0x3227},
 	{'9', 'c', 0x3228},
-	/* code points 0xe000 - 0xefff excluded, they have no assigned
-	 * characters, only used in proposals. */
+	// code points 0xe000 - 0xefff excluded, they have no assigned
+	// characters, only used in proposals.
 	{'f', 'f', 0xfb00},
 	{'f', 'i', 0xfb01},
 	{'f', 'l', 0xfb02},
 	{'f', 't', 0xfb05},
 	{'s', 't', 0xfb06},
-#      endif /* FEAT_MBYTE */
 
-	/* Vim 5.x compatible digraphs that don't conflict with the above */
-	{'~', '!', 161},	/* ° */
-	{'c', '|', 162},	/* ¢ */
-	{'$', '$', 163},	/* £ */
-	{'o', 'x', 164},	/* § - currency symbol in ISO 8859-1 */
-	{'Y', '-', 165},	/* • */
-	{'|', '|', 166},	/* ¶ */
-	{'c', 'O', 169},	/* © */
-	{'-', ',', 172},	/* ¨ */
-	{'-', '=', 175},	/* Ø */
-	{'~', 'o', 176},	/* ∞ */
-	{'2', '2', 178},	/* ≤ */
-	{'3', '3', 179},	/* ≥ */
-	{'p', 'p', 182},	/* ∂ */
-	{'~', '.', 183},	/* ∑ */
-	{'1', '1', 185},	/* π */
-	{'~', '?', 191},	/* ø */
-	{'A', '`', 192},	/* ¿ */
-	{'A', '^', 194},	/* ¬ */
-	{'A', '~', 195},	/* √ */
-	{'A', '"', 196},	/* ƒ */
-	{'A', '@', 197},	/* ≈ */
-	{'E', '`', 200},	/* » */
-	{'E', '^', 202},	/*   */
-	{'E', '"', 203},	/* À */
-	{'I', '`', 204},	/* Ã */
-	{'I', '^', 206},	/* Œ */
-	{'I', '"', 207},	/* œ */
-	{'N', '~', 209},	/* — */
-	{'O', '`', 210},	/* “ */
-	{'O', '^', 212},	/* ‘ */
-	{'O', '~', 213},	/* ’ */
-	{'/', '\\', 215},	/* ◊ - multiplication symbol in ISO 8859-1 */
-	{'U', '`', 217},	/* Ÿ */
-	{'U', '^', 219},	/* € */
-	{'I', 'p', 222},	/* ﬁ */
-	{'a', '`', 224},	/* ‡ */
-	{'a', '^', 226},	/* ‚ */
-	{'a', '~', 227},	/* „ */
-	{'a', '"', 228},	/* ‰ */
-	{'a', '@', 229},	/* Â */
-	{'e', '`', 232},	/* Ë */
-	{'e', '^', 234},	/* Í */
-	{'e', '"', 235},	/* Î */
-	{'i', '`', 236},	/* Ï */
-	{'i', '^', 238},	/* Ó */
-	{'n', '~', 241},	/* Ò */
-	{'o', '`', 242},	/* Ú */
-	{'o', '^', 244},	/* Ù */
-	{'o', '~', 245},	/* ı */
-	{'u', '`', 249},	/* ˘ */
-	{'u', '^', 251},	/* ˚ */
-	{'y', '"', 255},	/* x XX */
-
-	{NUL, NUL, NUL}
-       };
-
-#    endif /* OLD_DIGRAPHS */
-
-#   endif /* Macintosh */
-#  endif /* EBCDIC */
-# endif    /* !HPUX_DIGRAPHS */
-#endif	/* !__MINT__ */
+	{NUL, NUL, NUL}  // end marker
+};
 
 /*
  * handle digraphs after typing a character
@@ -1948,17 +1444,17 @@ static digr_T digraphdefault[] =
     int
 do_digraph(int c)
 {
-    static int	backspaced;	/* character before K_BS */
-    static int	lastchar;	/* last typed character */
+    static int	backspaced;	// character before K_BS
+    static int	lastchar;	// last typed character
 
-    if (c == -1)		/* init values */
+    if (c == -1)		// init values
     {
 	backspaced = -1;
     }
     else if (p_dg)
     {
 	if (backspaced >= 0)
-	    c = getdigraph(backspaced, c, FALSE);
+	    c = digraph_get(backspaced, c, FALSE);
 	backspaced = -1;
 	if ((c == K_BS || c == Ctrl_H) && lastchar >= 0)
 	    backspaced = lastchar;
@@ -1968,13 +1464,71 @@ do_digraph(int c)
 }
 
 /*
+ * Find a digraph for "val".  If found return the string to display it.
+ * If not found return NULL.
+ */
+    char_u *
+get_digraph_for_char(int val_arg)
+{
+    int		val = val_arg;
+    int		i;
+    int		use_defaults;
+    digr_T	*dp;
+    static      char_u      r[3];
+
+#if defined(USE_UNICODE_DIGRAPHS)
+    if (!enc_utf8)
+    {
+	char_u	    buf[6], *to;
+	vimconv_T   vc;
+
+	// convert the character from 'encoding' to Unicode
+	i = mb_char2bytes(val, buf);
+	vc.vc_type = CONV_NONE;
+	if (convert_setup(&vc, p_enc, (char_u *)"utf-8") == OK)
+	{
+	    vc.vc_fail = TRUE;
+	    to = string_convert(&vc, buf, &i);
+	    if (to != NULL)
+	    {
+		val = utf_ptr2char(to);
+		vim_free(to);
+	    }
+	    (void)convert_setup(&vc, NULL, NULL);
+	}
+    }
+#endif
+
+    for (use_defaults = 0; use_defaults <= 1; use_defaults++)
+    {
+	if (use_defaults == 0)
+	    dp = (digr_T *)user_digraphs.ga_data;
+	else
+	    dp = digraphdefault;
+	for (i = 0; use_defaults ? dp->char1 != NUL
+					       : i < user_digraphs.ga_len; ++i)
+	{
+	    if (dp->result == val)
+	    {
+		r[0] = dp->char1;
+		r[1] = dp->char2;
+		r[2] = NUL;
+		return r;
+	    }
+	    ++dp;
+	}
+    }
+    return NULL;
+}
+
+/*
  * Get a digraph.  Used after typing CTRL-K on the command line or in normal
  * mode.
  * Returns composed character, or NUL when ESC was used.
  */
     int
 get_digraph(
-    int		cmdline)	/* TRUE when called from the cmdline */
+    int		cmdline)	// TRUE when called from the cmdline
 {
     int		c, cc;
 
@@ -1983,31 +1537,30 @@ get_digraph(
     c = plain_vgetc();
     --no_mapping;
     --allow_keys;
-    if (c != ESC)		/* ESC cancels CTRL-K */
+
+    if (c == ESC)		// ESC cancels CTRL-K
+	return NUL;
+
+    if (IS_SPECIAL(c))	// insert special key code
+	return c;
+    if (cmdline)
     {
-	if (IS_SPECIAL(c))	/* insert special key code */
-	    return c;
-	if (cmdline)
-	{
-	    if (char2cells(c) == 1
+	if (char2cells(c) == 1
 #if defined(FEAT_CRYPT) || defined(FEAT_EVAL)
-		    && cmdline_star == 0
+		&& cmdline_star == 0
 #endif
-		    )
-		putcmdline(c, TRUE);
-	}
-#ifdef FEAT_CMDL_INFO
-	else
-	    add_to_showcmd(c);
-#endif
-	++no_mapping;
-	++allow_keys;
-	cc = plain_vgetc();
-	--no_mapping;
-	--allow_keys;
-	if (cc != ESC)	    /* ESC cancels CTRL-K */
-	    return getdigraph(c, cc, TRUE);
+	   )
+	    putcmdline(c, TRUE);
     }
+    else
+	add_to_showcmd(c);
+    ++no_mapping;
+    ++allow_keys;
+    cc = plain_vgetc();
+    --no_mapping;
+    --allow_keys;
+    if (cc != ESC)	    // ESC cancels CTRL-K
+	return digraph_get(c, cc, TRUE);
     return NUL;
 }
 
@@ -2046,7 +1599,7 @@ getexactdigraph(int char1, int char2, int meta_char)
     if (retval == 0)
     {
 	dp = digraphdefault;
-	for (i = 0; dp->char1 != 0; ++i)
+	while (dp->char1 != 0)
 	{
 	    if ((int)dp->char1 == char1 && (int)dp->char2 == char2)
 	    {
@@ -2056,8 +1609,7 @@ getexactdigraph(int char1, int char2, int meta_char)
 	    ++dp;
 	}
     }
-#ifdef FEAT_MBYTE
-# ifdef USE_UNICODE_DIGRAPHS
+#ifdef USE_UNICODE_DIGRAPHS
     if (retval != 0 && !enc_utf8)
     {
 	char_u	    buf[6], *to;
@@ -2081,16 +1633,15 @@ getexactdigraph(int char1, int char2, int meta_char)
 	    (void)convert_setup(&vc, NULL, NULL);
 	}
     }
-# endif
-
-    /* Ignore multi-byte characters when not in multi-byte mode. */
-    if (!has_mbyte && retval > 0xff)
-	retval = 0;
 #endif
 
-    if (retval == 0)		/* digraph deleted or not found */
+    // Ignore multi-byte characters when not in multi-byte mode.
+    if (!has_mbyte && retval > 0xff)
+	retval = 0;
+
+    if (retval == 0)		// digraph deleted or not found
     {
-	if (char1 == ' ' && meta_char)	/* <space> <char> --> meta-char */
+	if (char1 == ' ' && meta_char)	// <space> <char> --> meta-char
 	    return (char2 | 0x80);
 	return char2;
     }
@@ -2102,7 +1653,7 @@ getexactdigraph(int char1, int char2, int meta_char)
  * Allow for both char1-char2 and char2-char1
  */
     int
-getdigraph(int char1, int char2, int meta_char)
+digraph_get(int char1, int char2, int meta_char)
 {
     int	    retval;
 
@@ -2114,6 +1665,65 @@ getdigraph(int char1, int char2, int meta_char)
 }
 
 /*
+ * Add a digraph to the digraph table.
+ */
+    static void
+registerdigraph(int char1, int char2, int n)
+{
+    int		i;
+    digr_T	*dp;
+
+    // If the digraph already exists, replace "result".
+    dp = (digr_T *)user_digraphs.ga_data;
+    for (i = 0; i < user_digraphs.ga_len; ++i)
+    {
+	if ((int)dp->char1 == char1 && (int)dp->char2 == char2)
+	{
+	    dp->result = n;
+	    return;
+	}
+	++dp;
+    }
+
+    // Add a new digraph to the table.
+    if (ga_grow(&user_digraphs, 1) == FAIL)
+	return;
+
+    dp = (digr_T *)user_digraphs.ga_data + user_digraphs.ga_len;
+    dp->char1 = char1;
+    dp->char2 = char2;
+    dp->result = n;
+    ++user_digraphs.ga_len;
+}
+
+/*
+ * Check the characters are valid for a digraph.
+ * If they are valid, returns TRUE; otherwise, give an error message and
+ * returns FALSE.
+ */
+    static int
+check_digraph_chars_valid(int char1, int char2)
+{
+    if (char2 == 0)
+    {
+	char_u msg[MB_MAXBYTES + 1];
+
+	msg[mb_char2bytes(char1, msg)] = NUL;
+
+	semsg(_(e_digraph_must_be_just_two_characters_str), msg);
+	return FALSE;
+    }
+    if (char1 == ESC || char2 == ESC)
+    {
+	emsg(_(e_escape_not_allowed_in_digraph));
+	return FALSE;
+    }
+    return TRUE;
+}
+
+
+
+/*
  * Add the digraphs in the argument to the digraph table.
  * format: {c1}{c2} char {c1}{c2} char ...
  */
@@ -2121,8 +1731,6 @@ getdigraph(int char1, int char2, int meta_char)
 putdigraph(char_u *str)
 {
     int		char1, char2, n;
-    int		i;
-    digr_T	*dp;
 
     while (*str != NUL)
     {
@@ -2131,80 +1739,60 @@ putdigraph(char_u *str)
 	    return;
 	char1 = *str++;
 	char2 = *str++;
-	if (char2 == 0)
-	{
-	    EMSG(_(e_invarg));
+
+	if (!check_digraph_chars_valid(char1, char2))
 	    return;
-	}
-	if (char1 == ESC || char2 == ESC)
-	{
-	    EMSG(_("E104: Escape not allowed in digraph"));
-	    return;
-	}
+
 	str = skipwhite(str);
 	if (!VIM_ISDIGIT(*str))
 	{
-	    EMSG(_(e_number_exp));
+	    emsg(_(e_number_expected));
 	    return;
 	}
 	n = getdigits(&str);
 
-	/* If the digraph already exists, replace the result. */
-	dp = (digr_T *)user_digraphs.ga_data;
-	for (i = 0; i < user_digraphs.ga_len; ++i)
-	{
-	    if ((int)dp->char1 == char1 && (int)dp->char2 == char2)
-	    {
-		dp->result = n;
-		break;
-	    }
-	    ++dp;
-	}
-
-	/* Add a new digraph to the table. */
-	if (i == user_digraphs.ga_len)
-	{
-	    if (ga_grow(&user_digraphs, 1) == OK)
-	    {
-		dp = (digr_T *)user_digraphs.ga_data + user_digraphs.ga_len;
-		dp->char1 = char1;
-		dp->char2 = char2;
-		dp->result = n;
-		++user_digraphs.ga_len;
-	    }
-	}
+	registerdigraph(char1, char2, n);
     }
 }
 
+#if defined(USE_UNICODE_DIGRAPHS)
+    static void
+digraph_header(char *msg)
+{
+    if (msg_col > 0)
+	msg_putchar('\n');
+    msg_outtrans_attr((char_u *)msg, HL_ATTR(HLF_CM));
+    msg_putchar('\n');
+}
+#endif
+
     void
-listdigraphs(void)
+listdigraphs(int use_headers)
 {
     int		i;
     digr_T	*dp;
+    result_T	previous = 0;
 
     msg_putchar('\n');
 
     dp = digraphdefault;
-    for (i = 0; dp->char1 != NUL && !got_int; ++i)
+    while (dp->char1 != NUL && !got_int)
     {
-#if defined(USE_UNICODE_DIGRAPHS) && defined(FEAT_MBYTE)
+#if defined(USE_UNICODE_DIGRAPHS)
 	digr_T tmp;
 
-	/* May need to convert the result to 'encoding'. */
+	// May need to convert the result to 'encoding'.
 	tmp.char1 = dp->char1;
 	tmp.char2 = dp->char2;
 	tmp.result = getexactdigraph(tmp.char1, tmp.char2, FALSE);
 	if (tmp.result != 0 && tmp.result != tmp.char2
 					  && (has_mbyte || tmp.result <= 255))
-	    printdigraph(&tmp);
+	    printdigraph(&tmp, use_headers ? &previous : NULL);
 #else
 
 	if (getexactdigraph(dp->char1, dp->char2, FALSE) == dp->result
-# ifdef FEAT_MBYTE
-		&& (has_mbyte || dp->result <= 255)
-# endif
-		)
-	    printdigraph(dp);
+		&& (has_mbyte || dp->result <= 255))
+	    printdigraph(dp, use_headers ? &previous : NULL);
 #endif
 	++dp;
 	ui_breakcheck();
@@ -2213,73 +1801,430 @@ listdigraphs(void)
     dp = (digr_T *)user_digraphs.ga_data;
     for (i = 0; i < user_digraphs.ga_len && !got_int; ++i)
     {
-	printdigraph(dp);
+#if defined(USE_UNICODE_DIGRAPHS)
+	if (previous >= 0 && use_headers)
+	    digraph_header(_("Custom"));
+	previous = -1;
+#endif
+	printdigraph(dp, NULL);
 	ui_breakcheck();
 	++dp;
     }
-    must_redraw = CLEAR;    /* clear screen, because some digraphs may be
-			       wrong, in which case we messed up ScreenLines */
+
+    // clear screen, because some digraphs may be wrong, in which case we
+    // messed up ScreenLines
+    set_must_redraw(UPD_CLEAR);
 }
 
     static void
-printdigraph(digr_T *dp)
+digraph_getlist_appendpair(digr_T *dp, list_T *l)
+{
+    char_u	buf[30];
+    char_u	*p;
+    list_T	*l2;
+    listitem_T	*li, *li2;
+
+
+    li = listitem_alloc();
+    if (li == NULL)
+	return;
+    list_append(l, li);
+    li->li_tv.v_type = VAR_LIST;
+    li->li_tv.v_lock = 0;
+
+    l2 = list_alloc();
+    li->li_tv.vval.v_list = l2;
+    if (l2 == NULL)
+	return;
+    ++l2->lv_refcount;
+
+    li2 = listitem_alloc();
+    if (li2 == NULL)
+	return;
+    list_append(l2, li2);
+    li2->li_tv.v_type = VAR_STRING;
+    li2->li_tv.v_lock = 0;
+
+    buf[0] = dp->char1;
+    buf[1] = dp->char2;
+    buf[2] = NUL;
+    li2->li_tv.vval.v_string = vim_strsave(&buf[0]);
+
+    li2 = listitem_alloc();
+    if (li2 == NULL)
+	return;
+    list_append(l2, li2);
+    li2->li_tv.v_type = VAR_STRING;
+    li2->li_tv.v_lock = 0;
+
+    p = buf;
+    if (has_mbyte)
+	p += (*mb_char2bytes)(dp->result, p);
+    else
+	*p++ = (char_u)dp->result;
+    *p = NUL;
+
+    li2->li_tv.vval.v_string = vim_strsave(buf);
+}
+
+    static void
+digraph_getlist_common(int list_all, typval_T *rettv)
+{
+    int		i;
+    digr_T	*dp;
+
+    if (rettv_list_alloc(rettv) == FAIL)
+	return;
+
+    if (list_all)
+    {
+	dp = digraphdefault;
+	while (dp->char1 != NUL && !got_int)
+	{
+#ifdef USE_UNICODE_DIGRAPHS
+	    digr_T tmp;
+
+	    tmp.char1 = dp->char1;
+	    tmp.char2 = dp->char2;
+	    tmp.result = getexactdigraph(tmp.char1, tmp.char2, FALSE);
+	    if (tmp.result != 0 && tmp.result != tmp.char2
+					  && (has_mbyte || tmp.result <= 255))
+		digraph_getlist_appendpair(&tmp, rettv->vval.v_list);
+#else
+	    if (getexactdigraph(dp->char1, dp->char2, FALSE) == dp->result
+		    && (has_mbyte || dp->result <= 255))
+		digraph_getlist_appendpair(dp, rettv->vval.v_list);
+#endif
+	    ++dp;
+	}
+    }
+
+    dp = (digr_T *)user_digraphs.ga_data;
+    for (i = 0; i < user_digraphs.ga_len && !got_int; ++i)
+    {
+	digraph_getlist_appendpair(dp, rettv->vval.v_list);
+	++dp;
+    }
+}
+
+static struct dg_header_entry {
+    int	    dg_start;
+    char    *dg_header;
+} header_table[] = {
+    {DG_START_LATIN, N_("Latin supplement")},
+    {DG_START_GREEK, N_("Greek and Coptic")},
+    {DG_START_CYRILLIC, N_("Cyrillic")},
+    {DG_START_HEBREW, N_("Hebrew")},
+    {DG_START_ARABIC, N_("Arabic")},
+    {DG_START_LATIN_EXTENDED, N_("Latin extended")},
+    {DG_START_GREEK_EXTENDED, N_("Greek extended")},
+    {DG_START_PUNCTUATION, N_("Punctuation")},
+    {DG_START_SUB_SUPER, N_("Super- and subscripts")},
+    {DG_START_CURRENCY, N_("Currency")},
+    {DG_START_OTHER1, N_("Other")},
+    {DG_START_ROMAN, N_("Roman numbers")},
+    {DG_START_ARROWS, N_("Arrows")},
+    {DG_START_MATH, N_("Mathematical operators")},
+    {DG_START_TECHNICAL, N_("Technical")},
+    {DG_START_OTHER2, N_("Other")},
+    {DG_START_DRAWING, N_("Box drawing")},
+    {DG_START_BLOCK, N_("Block elements")},
+    {DG_START_SHAPES, N_("Geometric shapes")},
+    {DG_START_SYMBOLS, N_("Symbols")},
+    {DG_START_DINGBATS, N_("Dingbats")},
+    {DG_START_CJK_SYMBOLS, N_("CJK symbols and punctuation")},
+    {DG_START_HIRAGANA, N_("Hiragana")},
+    {DG_START_KATAKANA, N_("Katakana")},
+    {DG_START_BOPOMOFO, N_("Bopomofo")},
+    {DG_START_OTHER3, N_("Other")},
+    {0xfffffff, NULL},
+};
+
+    static void
+printdigraph(digr_T *dp, result_T *previous)
 {
     char_u	buf[30];
     char_u	*p;
 
     int		list_width;
 
-    if ((dy_flags & DY_UHEX)
-#ifdef FEAT_MBYTE
-	    || has_mbyte
-#endif
-	    )
+    if ((dy_flags & DY_UHEX) || has_mbyte)
 	list_width = 13;
     else
 	list_width = 11;
 
-    if (dp->result != 0)
-    {
-	if (msg_col > Columns - list_width)
-	    msg_putchar('\n');
-	if (msg_col)
-	    while (msg_col % list_width != 0)
-		msg_putchar(' ');
+    if (dp->result == 0)
+	return;
 
-	p = buf;
-	*p++ = dp->char1;
-	*p++ = dp->char2;
-	*p++ = ' ';
-#ifdef FEAT_MBYTE
-	if (has_mbyte)
-	{
-	    /* add a space to draw a composing char on */
-	    if (enc_utf8 && utf_iscomposing(dp->result))
-		*p++ = ' ';
-	    p += (*mb_char2bytes)(dp->result, p);
-	}
-	else
-#endif
-	    *p++ = (char_u)dp->result;
-	if (char2cells(dp->result) == 1)
-	    *p++ = ' ';
-	vim_snprintf((char *)p, sizeof(buf) - (p - buf), " %3d", dp->result);
-	msg_outtrans(buf);
+#if defined(USE_UNICODE_DIGRAPHS)
+    if (previous != NULL)
+    {
+	int i;
+
+	for (i = 0; header_table[i].dg_header != NULL; ++i)
+	    if (*previous < header_table[i].dg_start
+		    && dp->result >= header_table[i].dg_start
+		    && dp->result < header_table[i + 1].dg_start)
+	    {
+		digraph_header(_(header_table[i].dg_header));
+		break;
+	    }
+	*previous = dp->result;
     }
+#endif
+    if (msg_col > cmdline_width - list_width)
+	msg_putchar('\n');
+    if (msg_col)
+	while (msg_col % list_width != 0)
+	    msg_putchar(' ');
+
+    p = buf;
+    *p++ = dp->char1;
+    *p++ = dp->char2;
+    *p++ = ' ';
+    *p = NUL;
+    msg_outtrans(buf);
+    p = buf;
+    if (has_mbyte)
+    {
+	// add a space to draw a composing char on
+	if (enc_utf8 && utf_iscomposing(dp->result))
+	    *p++ = ' ';
+	p += (*mb_char2bytes)(dp->result, p);
+    }
+    else
+	*p++ = (char_u)dp->result;
+    *p = NUL;
+    msg_outtrans_attr(buf, HL_ATTR(HLF_8));
+    p = buf;
+    if (char2cells(dp->result) == 1)
+	*p++ = ' ';
+    vim_snprintf((char *)p, sizeof(buf) - (p - buf), " %3d", dp->result);
+    msg_outtrans(buf);
 }
 
-#endif /* FEAT_DIGRAPHS */
+# ifdef FEAT_EVAL
+/*
+ * Get the two digraph characters from a typval.
+ * Return OK or FAIL.
+ */
+    static int
+get_digraph_chars(typval_T *arg, int *char1, int *char2)
+{
+    char_u	buf_chars[NUMBUFLEN];
+    char_u	*chars = tv_get_string_buf_chk(arg, buf_chars);
+    char_u	*p = chars;
 
-#if defined(FEAT_KEYMAP) || defined(PROTO)
+    if (p != NULL)
+    {
+	if (*p != NUL)
+	{
+	    *char1 = mb_cptr2char_adv(&p);
+	    if (*p != NUL)
+	    {
+		*char2 = mb_cptr2char_adv(&p);
+		if (*p == NUL)
+		{
+		    if (check_digraph_chars_valid(*char1, *char2))
+			return OK;
+		    return FAIL;
+		}
+	    }
+	}
+    }
+    semsg(_(e_digraph_must_be_just_two_characters_str), chars);
+    return FAIL;
+}
 
-/* structure used for b_kmap_ga.ga_data */
+    static int
+digraph_set_common(typval_T *argchars, typval_T *argdigraph)
+{
+    int		char1, char2;
+    char_u	*digraph;
+    char_u	*p;
+    char_u	buf_digraph[NUMBUFLEN];
+    varnumber_T n;
+
+    if (get_digraph_chars(argchars, &char1, &char2) == FAIL)
+	return FALSE;
+
+    digraph = tv_get_string_buf_chk(argdigraph, buf_digraph);
+    if (digraph == NULL)
+	return FALSE;
+    p = digraph;
+    n = mb_cptr2char_adv(&p);
+    if (*p != NUL)
+    {
+	semsg(_(e_digraph_argument_must_be_one_character_str), digraph);
+	return FALSE;
+    }
+
+    registerdigraph(char1, char2, (int)n);
+    return TRUE;
+}
+# endif
+
+#endif // FEAT_DIGRAPHS
+
+#if defined(FEAT_EVAL)
+/*
+ * "digraph_get()" function
+ */
+    void
+f_digraph_get(typval_T *argvars, typval_T *rettv)
+{
+# ifdef FEAT_DIGRAPHS
+    int		code;
+    char_u	buf[NUMBUFLEN];
+    char_u	*digraphs;
+
+    rettv->v_type = VAR_STRING;
+    rettv->vval.v_string = NULL;  // Return empty string for failure
+
+    if (in_vim9script() && check_for_string_arg(argvars, 0) == FAIL)
+	return;
+
+    digraphs = tv_get_string_chk(&argvars[0]);
+
+    if (digraphs == NULL)
+	return;
+    else if (STRLEN(digraphs) != 2)
+    {
+	semsg(_(e_digraph_must_be_just_two_characters_str), digraphs);
+	return;
+    }
+    code = digraph_get(digraphs[0], digraphs[1], FALSE);
+
+    if (has_mbyte)
+	buf[(*mb_char2bytes)(code, buf)] = NUL;
+    else
+    {
+	buf[0] = code;
+	buf[1] = NUL;
+    }
+
+    rettv->vval.v_string = vim_strsave(buf);
+# else
+    emsg(_(e_no_digraphs_version));
+# endif
+}
+
+/*
+ * "digraph_getlist()" function
+ */
+    void
+f_digraph_getlist(typval_T *argvars, typval_T *rettv)
+{
+# ifdef FEAT_DIGRAPHS
+    int     flag_list_all;
+
+    if (check_for_opt_bool_arg(argvars, 0) == FAIL)
+	return;
+
+    if (argvars[0].v_type == VAR_UNKNOWN)
+	flag_list_all = FALSE;
+    else
+    {
+	varnumber_T flag = tv_get_bool(&argvars[0]);
+
+	flag_list_all = flag ? TRUE : FALSE;
+    }
+
+    digraph_getlist_common(flag_list_all, rettv);
+# else
+    emsg(_(e_no_digraphs_version));
+# endif
+}
+
+/*
+ * "digraph_set()" function
+ */
+    void
+f_digraph_set(typval_T *argvars, typval_T *rettv)
+{
+# ifdef FEAT_DIGRAPHS
+    rettv->v_type = VAR_BOOL;
+    rettv->vval.v_number = VVAL_FALSE;
+
+    if (in_vim9script()
+	    && (check_for_string_arg(argvars, 0) == FAIL
+		|| check_for_string_arg(argvars, 1) == FAIL))
+	return;
+
+    if (!digraph_set_common(&argvars[0], &argvars[1]))
+	return;
+
+    rettv->vval.v_number = VVAL_TRUE;
+# else
+    emsg(_(e_no_digraphs_version));
+# endif
+}
+
+/*
+ * "digraph_setlist()" function
+ */
+    void
+f_digraph_setlist(typval_T * argvars, typval_T *rettv)
+{
+# ifdef FEAT_DIGRAPHS
+    list_T	*pl, *l;
+    listitem_T	*pli;
+
+    rettv->v_type = VAR_BOOL;
+    rettv->vval.v_number = VVAL_FALSE;
+
+    if (argvars[0].v_type != VAR_LIST)
+    {
+	emsg(_(e_digraph_setlist_argument_must_be_list_of_lists_with_two_items));
+	return;
+    }
+
+    pl = argvars[0].vval.v_list;
+    if (pl == NULL)
+    {
+	// Empty list always results in success.
+	rettv->vval.v_number = VVAL_TRUE;
+	return;
+    }
+
+    FOR_ALL_LIST_ITEMS(pl, pli)
+    {
+	if (pli->li_tv.v_type != VAR_LIST)
+	{
+	    emsg(_(e_digraph_setlist_argument_must_be_list_of_lists_with_two_items));
+	    return;
+	}
+
+	l = pli->li_tv.vval.v_list;
+	if (l == NULL || l->lv_len != 2)
+	{
+	    emsg(_(e_digraph_setlist_argument_must_be_list_of_lists_with_two_items));
+	    return;
+	}
+
+	if (!digraph_set_common(&l->lv_first->li_tv,
+						 &l->lv_first->li_next->li_tv))
+	    return;
+    }
+    rettv->vval.v_number = VVAL_TRUE;
+# else
+    emsg(_(e_no_digraphs_version));
+# endif
+}
+
+#endif // FEAT_EVAL
+
+
+#if defined(FEAT_KEYMAP)
+
+// structure used for b_kmap_ga.ga_data
 typedef struct
 {
     char_u	*from;
     char_u	*to;
 } kmap_T;
 
-#define KMAP_MAXLEN 20	    /* maximum length of "from" or "to" */
+#define KMAP_MAXLEN 20	    // maximum length of "from" or "to"
 
 static void keymap_unload(void);
 
@@ -2289,15 +2234,15 @@ static void keymap_unload(void);
  * used when setting the option, not later when the value has already been
  * checked.
  */
-    char_u *
+    char *
 keymap_init(void)
 {
     curbuf->b_kmap_state &= ~KEYMAP_INIT;
 
     if (*curbuf->b_p_keymap == NUL)
     {
-	/* Stop any active keymap and clear the table.  Also remove
-	 * b:keymap_name, as no keymap is active now. */
+	// Stop any active keymap and clear the table.  Also remove
+	// b:keymap_name, as no keymap is active now.
 	keymap_unload();
 	do_cmdline_cmd((char_u *)"unlet! b:keymap_name");
     }
@@ -2306,31 +2251,25 @@ keymap_init(void)
 	char_u	*buf;
 	size_t  buflen;
 
-	/* Source the keymap file.  It will contain a ":loadkeymap" command
-	 * which will call ex_loadkeymap() below. */
-	buflen = STRLEN(curbuf->b_p_keymap)
-# ifdef FEAT_MBYTE
-					   + STRLEN(p_enc)
-# endif
-						       + 14;
-	buf = alloc((unsigned)buflen);
+	// Source the keymap file.  It will contain a ":loadkeymap" command
+	// which will call ex_loadkeymap() below.
+	buflen = STRLEN(curbuf->b_p_keymap) + STRLEN(p_enc) + 14;
+	buf = alloc(buflen);
 	if (buf == NULL)
-	    return e_outofmem;
+	    return e_out_of_memory;
 
-# ifdef FEAT_MBYTE
-	/* try finding "keymap/'keymap'_'encoding'.vim"  in 'runtimepath' */
+	// try finding "keymap/'keymap'_'encoding'.vim"  in 'runtimepath'
 	vim_snprintf((char *)buf, buflen, "keymap/%s_%s.vim",
 						   curbuf->b_p_keymap, p_enc);
 	if (source_runtime(buf, 0) == FAIL)
-# endif
 	{
-	    /* try finding "keymap/'keymap'.vim" in 'runtimepath'  */
+	    // try finding "keymap/'keymap'.vim" in 'runtimepath'
 	    vim_snprintf((char *)buf, buflen, "keymap/%s.vim",
 							  curbuf->b_p_keymap);
 	    if (source_runtime(buf, 0) == FAIL)
 	    {
 		vim_free(buf);
-		return (char_u *)N_("E544: Keymap file not found");
+		return N_(e_keymap_file_not_found);
 	    }
 	}
 	vim_free(buf);
@@ -2349,14 +2288,14 @@ ex_loadkeymap(exarg_T *eap)
     char_u	*p;
     char_u	*s;
     kmap_T	*kp;
-#define KMAP_LLEN   200	    /* max length of "to" and "from" together */
+#define KMAP_LLEN   200	    // max length of "to" and "from" together
     char_u	buf[KMAP_LLEN + 11];
     int		i;
     char_u	*save_cpo = p_cpo;
 
-    if (!getline_equal(eap->getline, eap->cookie, getsourceline))
+    if (!sourcing_a_script(eap))
     {
-	EMSG(_("E105: Using :loadkeymap not in a sourced file"));
+	emsg(_(e_using_loadkeymap_not_in_sourced_file));
 	return;
     }
 
@@ -2366,9 +2305,9 @@ ex_loadkeymap(exarg_T *eap)
     keymap_unload();
 
     curbuf->b_kmap_state = 0;
-    ga_init2(&curbuf->b_kmap_ga, (int)sizeof(kmap_T), 20);
+    ga_init2(&curbuf->b_kmap_ga, sizeof(kmap_T), 20);
 
-    /* Set 'cpoptions' to "C" to avoid line continuation. */
+    // Set 'cpoptions' to "C" to avoid line continuation.
     p_cpo = (char_u *)"C";
 
     /*
@@ -2376,7 +2315,7 @@ ex_loadkeymap(exarg_T *eap)
      */
     for (;;)
     {
-	line = eap->getline(0, eap->cookie, 0);
+	line = eap->ea_getline(0, eap->cookie, 0, TRUE);
 	if (line == NULL)
 	    break;
 
@@ -2385,17 +2324,17 @@ ex_loadkeymap(exarg_T *eap)
 	{
 	    kp = (kmap_T *)curbuf->b_kmap_ga.ga_data + curbuf->b_kmap_ga.ga_len;
 	    s = skiptowhite(p);
-	    kp->from = vim_strnsave(p, (int)(s - p));
+	    kp->from = vim_strnsave(p, s - p);
 	    p = skipwhite(s);
 	    s = skiptowhite(p);
-	    kp->to = vim_strnsave(p, (int)(s - p));
+	    kp->to = vim_strnsave(p, s - p);
 
 	    if (kp->from == NULL || kp->to == NULL
 		    || STRLEN(kp->from) + STRLEN(kp->to) >= KMAP_LLEN
 		    || *kp->from == NUL || *kp->to == NUL)
 	    {
 		if (kp->to != NULL && *kp->to == NUL)
-		    EMSG(_("E791: Empty keymap entry"));
+		    emsg(_(e_empty_keymap_entry));
 		vim_free(kp->from);
 		vim_free(kp->to);
 	    }
@@ -2413,15 +2352,13 @@ ex_loadkeymap(exarg_T *eap)
 	vim_snprintf((char *)buf, sizeof(buf), "<buffer> %s %s",
 				((kmap_T *)curbuf->b_kmap_ga.ga_data)[i].from,
 				 ((kmap_T *)curbuf->b_kmap_ga.ga_data)[i].to);
-	(void)do_map(2, buf, LANGMAP, FALSE);
+	(void)do_map(MAPTYPE_NOREMAP, buf, MODE_LANGMAP, FALSE);
     }
 
     p_cpo = save_cpo;
 
     curbuf->b_kmap_state |= KEYMAP_LOADED;
-#ifdef FEAT_WINDOWS
     status_redraw_curbuf();
-#endif
 }
 
 /*
@@ -2438,26 +2375,35 @@ keymap_unload(void)
     if (!(curbuf->b_kmap_state & KEYMAP_LOADED))
 	return;
 
-    /* Set 'cpoptions' to "C" to avoid line continuation. */
+    // Set 'cpoptions' to "C" to avoid line continuation.
     p_cpo = (char_u *)"C";
 
-    /* clear the ":lmap"s */
+    // clear the ":lmap"s
     kp = (kmap_T *)curbuf->b_kmap_ga.ga_data;
     for (i = 0; i < curbuf->b_kmap_ga.ga_len; ++i)
     {
 	vim_snprintf((char *)buf, sizeof(buf), "<buffer> %s", kp[i].from);
-	(void)do_map(1, buf, LANGMAP, FALSE);
-	vim_free(kp[i].from);
-	vim_free(kp[i].to);
+	(void)do_map(MAPTYPE_UNMAP, buf, MODE_LANGMAP, FALSE);
     }
+    keymap_clear(&curbuf->b_kmap_ga);
 
     p_cpo = save_cpo;
 
     ga_clear(&curbuf->b_kmap_ga);
     curbuf->b_kmap_state &= ~KEYMAP_LOADED;
-#ifdef FEAT_WINDOWS
     status_redraw_curbuf();
-#endif
 }
 
-#endif /* FEAT_KEYMAP */
+    void
+keymap_clear(garray_T *kmap)
+{
+    int	    i;
+    kmap_T  *kp = (kmap_T *)kmap->ga_data;
+
+    for (i = 0; i < kmap->ga_len; ++i)
+    {
+	vim_free(kp[i].from);
+	vim_free(kp[i].to);
+    }
+}
+#endif // FEAT_KEYMAP
